@@ -14,7 +14,7 @@ export interface FormSubmissionData {
 type SubmitPayload = {
   nome: string;
   email: string;
-  telefone: string;
+  whatsapp: string;
   source: string;
   campaign: string;
   utm_source: string;
@@ -24,10 +24,17 @@ type SubmitPayload = {
   utm_term: string;
 };
 
+// Lê cookie do navegador pelo nome. Usado para capturar _fbc e _fbp do Meta Pixel.
+const readCookie = (name: string): string | undefined => {
+  if (typeof document === 'undefined') return undefined;
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]+)`));
+  return match ? decodeURIComponent(match[1]) : undefined;
+};
+
 const buildPayload = (formData: FormSubmissionData, utms: UTMParams): SubmitPayload => ({
   nome: formData.name,
   email: formData.email,
-  telefone: formData.phone,
+  whatsapp: formData.phone,
   source: formData.source,
   campaign: CAMPAIGN_ID,
   utm_source: utms.utm_source || '',
@@ -37,7 +44,16 @@ const buildPayload = (formData: FormSubmissionData, utms: UTMParams): SubmitPayl
   utm_term: utms.utm_term || '',
 });
 
-const tryPrimary = async (payload: SubmitPayload): Promise<boolean> => {
+// Payload enviado para a Function (inclui dados extras pro Meta CAPI).
+// A Function mapeia "whatsapp" → "telefone" antes de mandar pro Apps Script.
+type FunctionPayload = SubmitPayload & {
+  eventID?: string;
+  source_url?: string;
+  fbc?: string;
+  fbp?: string;
+};
+
+const tryPrimary = async (payload: FunctionPayload): Promise<boolean> => {
   try {
     const response = await fetch(SUBMIT_ENDPOINT, {
       method: 'POST',
@@ -62,12 +78,15 @@ const tryPrimary = async (payload: SubmitPayload): Promise<boolean> => {
 // mas o lead é gravado normalmente na planilha.
 const tryFallback = async (payload: SubmitPayload): Promise<boolean> => {
   try {
+    // Apps Script V2 espera campo "telefone", não "whatsapp"
+    const { whatsapp, ...rest } = payload;
     await fetch(APPS_SCRIPT_FALLBACK_URL, {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...payload,
+        ...rest,
+        telefone: whatsapp,
         timestamp: new Date().toISOString(),
       }),
     });
@@ -80,15 +99,23 @@ const tryFallback = async (payload: SubmitPayload): Promise<boolean> => {
 
 export const submitToGoogleAppsScript = async (
   formData: FormSubmissionData,
-  utms: UTMParams = {}
+  utms: UTMParams = {},
+  eventID?: string,
 ): Promise<boolean> => {
-  const payload = buildPayload(formData, utms);
+  const basePayload = buildPayload(formData, utms);
+  const functionPayload: FunctionPayload = {
+    ...basePayload,
+    eventID,
+    source_url: typeof window !== 'undefined' ? window.location.href : undefined,
+    fbc: readCookie('_fbc'),
+    fbp: readCookie('_fbp'),
+  };
 
-  const primaryOk = await tryPrimary(payload);
+  const primaryOk = await tryPrimary(functionPayload);
   if (primaryOk) return true;
 
   console.warn('[submit] Primary failed, trying fallback to Apps Script directly');
-  return tryFallback(payload);
+  return tryFallback(basePayload);
 };
 
 export const getCampaignId = (): string => CAMPAIGN_ID;

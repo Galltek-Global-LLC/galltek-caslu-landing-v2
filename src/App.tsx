@@ -108,6 +108,7 @@ function App() {
           source: 'whatsapp',
         },
         utms,
+        transactionId,
       );
 
       if (!success) throw new Error('Falha no envio');
