@@ -118,13 +118,12 @@ function App() {
         phone: phone.trim(),
       });
 
+      // Meta Pixel: evento Lead com deduplicação via eventID.
+      // Sem value/currency: enviar valor mock prejudica qualidade dos dados na Meta.
       if (typeof window.fbq === 'function') {
-        const leadValue = 8 + Math.round(Math.random() * 20) / 10;
         window.fbq('track', 'Lead', {
           content_name: FORM_NAME,
           content_category: 'whatsapp',
-          value: leadValue,
-          currency: 'BRL',
           eventID: transactionId,
         });
       }
